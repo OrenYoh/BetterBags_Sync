@@ -33,6 +33,7 @@ local config = BetterBags:GetModule('Config')
 --     } },
 --     guilds = { ["Guild-Realm"] = { name, realm, faction, money, tabs = { [tab] = counts } } },
 --     warband = { [bagID] = counts },
+--     warbandFirst = bagID, -- the first Warband bank tab's bag ID when warband was recorded
 --     warbandMoney = copper,
 -- }
 -- counts = { [itemID] = count, ["pet:<speciesID>"] = count }: a caged battle pet is counted by its species.
@@ -148,6 +149,34 @@ end
 
 local function isWarbandBag(bagID)
     return const.ACCOUNT_BANK_BAGS ~= nil and const.ACCOUNT_BANK_BAGS[bagID] ~= nil
+end
+
+local function firstWarbandBag()
+    local first
+    for bagID in pairs(const.ACCOUNT_BANK_BAGS or {}) do
+        if not first or bagID < first then first = bagID end
+    end
+    return first
+end
+
+-- The Warband bank tabs' bag IDs can move with a game patch (retail 12.1.7 moved them from 12-16 to
+-- 15-19 to make room for three more character bank tabs). Counts saved under the old IDs would then be
+-- summed with the new ones, or stand for the wrong tab, so they are all dropped: the next visit to the
+-- bank reads them again. Saved data from before warbandFirst existed counts as moved if it holds a bag
+-- ID that is no longer a Warband tab (it may mix old and new IDs, so it cannot be renumbered).
+local function checkWarbandBags()
+    local first = firstWarbandBag()
+    local moved = db.warbandFirst ~= nil and db.warbandFirst ~= first
+    if not moved then
+        for bagID in pairs(db.warband) do
+            if not isWarbandBag(bagID) then
+                moved = true
+                break
+            end
+        end
+    end
+    if moved then db.warband = {} end
+    db.warbandFirst = first
 end
 -----------------------------
 
@@ -1156,6 +1185,7 @@ local function onReady()
     db.characters = db.characters or {}
     db.guilds = db.guilds or {}
     db.warband = db.warband or {}
+    checkWarbandBags()
     db.options = db.options or {}
     for key, value in pairs(DEFAULT_OPTIONS) do
         if db.options[key] == nil then db.options[key] = value end
